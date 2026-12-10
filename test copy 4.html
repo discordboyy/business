@@ -1,0 +1,635 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CS2 Player Analytics</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0/dist/chartjs-plugin-zoom.min.js"></script>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    min-height: 100%;
+    background: #000;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+.chart-container {
+    position: relative;
+    width: 100%;
+    max-width: 1500px;
+    aspect-ratio: 1498 / 688;
+    background: #111;
+    border: 2px solid #292929;
+    overflow: hidden;
+}
+
+#chart {
+    width: 100% !important;
+    height: 100% !important;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+@media(max-width: 700px) {
+    body {
+        padding: 5px;
+    }
+
+    .chart-container {
+        aspect-ratio: 1 / 0.85;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="chart-container">
+    <canvas id="chart"></canvas>
+</div>
+
+<script>
+
+// =============================================
+// 1. PLAYER DATA
+// =============================================
+
+const rawData = `
+Bacsik<3,142,82,34,60,1.73,103,61,37,0,1,3,10,5,0,0,0,3,5,0,2,6,35,46
+Mug1wara56,114,76,32,38,1.5,117,49,32,0,0,3,26,15,0,0,0,0,2,0,1,6,27,38
+SaFFeReD,98,73,25,25,1.34,98,54,21,1,0,3,18,12,0,0,0,1,2,1,0,6,20,35
+VING13,95,75,24,20,1.27,86,44,17,1,0,2,9,10,0,1,0,0,3,1,1,2,22,36
+vanison,137,111,48,26,1.23,108,54,42,0,0,5,24,13,0,0,0,0,6,1,4,12,18,44
+vonfi,84,70,27,14,1.2,78,36,25,0,1,3,9,10,0,0,0,0,0,2,0,10,17,27
+bisteex,83,71,28,12,1.17,78,33,22,0,0,2,6,5,0,0,0,1,1,0,0,3,18,38
+WoHenKutu,118,106,20,12,1.11,79,20,17,1,0,5,19,27,0,0,1,1,0,0,0,8,24,46
+rekantu,60,58,23,2,1.03,92,34,12,0,0,0,16,11,0,0,0,0,0,0,1,3,12,23
+power1ng,48,48,16,0,1,69,54,13,0,0,0,0,3,0,0,1,2,0,0,0,4,12,12
+b1g_len4ik,76,79,25,-3,0.96,94,60,16,1,0,1,5,16,0,0,0,2,1,0,2,5,13,27
+mikromolekula110_3,49,52,16,-3,0.94,76,46,14,1,0,1,6,6,0,0,0,0,0,0,0,4,10,17
+TeeCryyy,75,84,23,-9,0.89,78,55,19,1,0,1,18,11,0,0,0,0,0,0,0,1,7,22
+danq4,68,83,27,-15,0.82,70,60,17,1,0,0,14,12,0,0,0,2,0,0,0,2,2,23
+safex,46,57,13,-11,0.81,61,46,10,2,0,1,7,8,0,0,0,0,0,0,0,2,11,18
+ROBERTO91,77,107,31,-30,0.72,64,54,23,0,0,2,16,17,0,0,0,0,1,0,1,4,14,33
+dzigan_PRIME,40,61,23,-21,0.66,59,45,8,0,1,2,7,10,0,0,0,0,1,0,0,2,5,24
+FoxEd1k,47,78,19,-31,0.6,45,25,12,0,0,0,5,7,0,0,0,0,0,0,1,0,7,29
+sunNaa,41,97,27,-56,0.42,36,42,8,0,0,1,1,12,0,0,0,1,1,0,0,0,8,25
+volk s luz strit_4,29,79,18,-50,0.37,35,38,7,0,1,1,3,9,0,0,0,0,0,0,0,0,4,21
+`;
+
+const columns = [
+    'Player','K','D','A','PM','KD','ADR','HS',
+    'OS','NS','AS','WB','FK','FD',
+    '1v5','1v4','1v3','1v2','1v1',
+    '5K','4K','3K','2K','1K'
+];
+
+const players = rawData.trim().split('\n').map(line => {
+
+    const values = line.split(',');
+
+    const player = {};
+
+    columns.forEach((column, index) => {
+        player[column] = index === 0
+            ? values[index]
+            : Number(values[index]);
+    });
+
+    return player;
+});
+
+
+// =============================================
+// 2. VISUAL SETTINGS
+// =============================================
+
+const COLORS = {
+    positive: '#eeeeee',
+    negative: '#777777',
+    neutral: '#aaaaaa',
+    background: '#111111',
+    grid: 'rgba(75,75,75,0.18)',
+    text: '#eeeeee'
+};
+
+
+// Bubble size based on kills
+
+function bubbleRadius(kills) {
+    return Math.max(5, Math.min(15, kills / 13));
+}
+
+
+// =============================================
+// 3. GENERATE SCATTER DATA
+// =============================================
+
+function generateChartData(data) {
+
+    return data.map(player => ({
+
+        x: player.KD,
+        y: player.ADR,
+
+        r: bubbleRadius(player.K),
+
+        player: player,
+
+        backgroundColor:
+            player.PM > 0
+                ? 'rgba(220,220,220,0.65)'
+                : player.PM < 0
+                    ? 'rgba(105,105,110,0.55)'
+                    : 'rgba(170,170,170,0.55)'
+
+    }));
+}
+
+
+// =============================================
+// 4. CUSTOM DESIGN
+// =============================================
+
+const customDesign = {
+
+    id: 'customDesign',
+
+    beforeDraw(chart) {
+
+        const {ctx, width, height} = chart;
+
+        ctx.save();
+
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.restore();
+    },
+
+    afterDraw(chart) {
+
+        const {ctx, chartArea, width} = chart;
+
+        // CS2 label
+
+        ctx.save();
+
+        ctx.translate(
+            76,
+            (chartArea.top + chartArea.bottom) / 2
+        );
+
+        ctx.rotate(-Math.PI / 2);
+
+        ctx.fillStyle = '#eeeeee';
+        ctx.font = 'bold 15px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillText('PLAYER ANALYTICS', 0, 0);
+
+        ctx.restore();
+
+
+        // Star decoration
+
+        ctx.save();
+
+        const sx = width - 49;
+        const sy = 49;
+
+        ctx.strokeStyle = '#eeeeee';
+        ctx.lineWidth = 2;
+
+        for (let i = 0; i < 8; i++) {
+
+            const angle = Math.PI * i / 4;
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                sx + Math.cos(angle) * 8,
+                sy + Math.sin(angle) * 8
+            );
+
+            ctx.lineTo(
+                sx + Math.cos(angle) * 23,
+                sy + Math.sin(angle) * 23
+            );
+
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+};
+
+
+// =============================================
+// 5. CHART INITIALIZATION
+// =============================================
+
+const canvas = document.getElementById('chart');
+
+if (typeof ChartZoom !== 'undefined') {
+    Chart.register(ChartZoom);
+}
+
+const chart = new Chart(canvas, {
+
+    type: 'bubble',
+
+    data: {
+
+        datasets: [
+
+            {
+                label: 'Players',
+
+                data: generateChartData(players),
+
+                backgroundColor(context) {
+
+                    const point = context.raw;
+
+                    return point
+                        ? point.backgroundColor
+                        : '#999999';
+                },
+
+                borderColor(context) {
+
+                    const point = context.raw;
+
+                    if (!point) return '#eeeeee';
+
+                    return point.player.PM > 0
+                        ? '#eeeeee'
+                        : '#777777';
+                },
+
+                borderWidth: 1,
+
+                hoverRadius: 5,
+
+                hoverBorderWidth: 2
+            }
+
+        ]
+    },
+
+    options: {
+
+        responsive: true,
+
+        maintainAspectRatio: false,
+
+        animation: false,
+
+        interaction: {
+            mode: 'nearest',
+            intersect: false,
+            axis: 'xy'
+        },
+
+        layout: {
+
+            padding: {
+                top: 25,
+                right: 20,
+                bottom: 0,
+                left: 0
+            }
+        },
+
+        plugins: {
+
+            legend: {
+                display: false
+            },
+
+            tooltip: {
+
+                enabled: true,
+
+                mode: 'nearest',
+
+                intersect: false,
+
+                backgroundColor: '#202020',
+
+                borderColor: '#555555',
+
+                borderWidth: 1,
+
+                padding: 14,
+
+                titleColor: '#ffffff',
+
+                bodyColor: '#dddddd',
+
+                displayColors: false,
+
+                callbacks: {
+
+                    title(items) {
+
+                        if (!items.length) return '';
+
+                        return items[0].raw.player.Player;
+                    },
+
+                    label(context) {
+
+                        const p = context.raw.player;
+
+                        return [
+
+                            `K/D: ${p.KD}`,
+
+                            `ADR: ${p.ADR}`,
+
+                            `Kills: ${p.K}`,
+
+                            `Deaths: ${p.D}`,
+
+                            `Assists: ${p.A}`,
+
+                            `+/-: ${p.PM}`,
+
+                            `HS%: ${p.HS}%`,
+
+                            `Opening kills: ${p.OS}`,
+
+                            `Multi-kills 5K: ${p['5K']}`,
+
+                            `Multi-kills 4K: ${p['4K']}`,
+
+                            `Multi-kills 3K: ${p['3K']}`,
+
+                            `Multi-kills 2K: ${p['2K']}`,
+
+                            `Multi-kills 1K: ${p['1K']}`,
+
+                            `FK: ${p.FK}`,
+
+                            `FD: ${p.FD}`,
+
+                            `Clutches 1v5: ${p['1v5']}`,
+
+                            `Clutches 1v4: ${p['1v4']}`,
+
+                            `Clutches 1v3: ${p['1v3']}`,
+
+                            `Clutches 1v2: ${p['1v2']}`,
+
+                            `Clutches 1v1: ${p['1v1']}`
+
+                        ];
+                    }
+                }
+            },
+
+            zoom: {
+
+                limits: {
+
+                    x: {
+                        min: 0,
+                        max: 2.2,
+                        minRange: 0.15
+                    },
+
+                    y: {
+                        min: 0,
+                        max: 140,
+                        minRange: 10
+                    }
+                },
+
+                pan: {
+
+                    enabled: true,
+
+                    mode: 'xy',
+
+                    modifierKey: 'shift'
+                },
+
+                zoom: {
+
+                    wheel: {
+                        enabled: true,
+                        speed: 0.08
+                    },
+
+                    pinch: {
+                        enabled: true
+                    },
+
+                    drag: {
+
+                        enabled: true,
+
+                        backgroundColor:
+                            'rgba(255,255,255,0.12)',
+
+                        borderColor:
+                            'rgba(255,255,255,0.5)',
+
+                        borderWidth: 1
+                    },
+
+                    mode: 'xy'
+                }
+            }
+        },
+
+        scales: {
+
+            x: {
+
+                type: 'linear',
+
+                min: 0,
+
+                max: 2.1,
+
+                grid: {
+
+                    color: COLORS.grid,
+
+                    lineWidth: 1,
+
+                    drawTicks: false
+                },
+
+                border: {
+                    color: '#292929'
+                },
+
+                ticks: {
+
+                    stepSize: 0.2,
+
+                    color: COLORS.text,
+
+                    padding: 15,
+
+                    font: {
+                        size: 13,
+                        weight: 'bold'
+                    }
+                },
+
+                title: {
+
+                    display: true,
+
+                    text: 'K/D RATIO',
+
+                    color: COLORS.text,
+
+                    font: {
+                        size: 14,
+                        weight: 'bold'
+                    },
+
+                    padding: {
+                        top: 15,
+                        bottom: 10
+                    }
+                }
+            },
+
+            y: {
+
+                min: 0,
+
+                max: 140,
+
+                grid: {
+
+                    color: 'rgba(70,70,70,0.08)',
+
+                    drawTicks: false
+                },
+
+                border: {
+                    color: '#292929'
+                },
+
+                ticks: {
+
+                    stepSize: 20,
+
+                    color: COLORS.text,
+
+                    padding: 15,
+
+                    font: {
+                        size: 13,
+                        weight: 'bold'
+                    }
+                },
+
+                title: {
+
+                    display: true,
+
+                    text: 'ADR',
+
+                    color: COLORS.text,
+
+                    font: {
+                        size: 14,
+                        weight: 'bold'
+                    },
+
+                    padding: {
+                        bottom: 10
+                    }
+                }
+            }
+        }
+    },
+
+    plugins: [customDesign]
+});
+
+
+// =============================================
+// 6. DYNAMIC DATA UPDATE
+// =============================================
+
+function setPlayersData(newPlayers) {
+
+    if (!Array.isArray(newPlayers)) {
+        throw new Error('Player data must be an array');
+    }
+
+    chart.data.datasets[0].data =
+        generateChartData(newPlayers);
+
+    chart.update('none');
+}
+
+window.setPlayersData = setPlayersData;
+
+
+// =============================================
+// 7. INTERACTIONS
+// =============================================
+
+// Double click = reset zoom
+
+canvas.addEventListener('dblclick', () => {
+    chart.resetZoom();
+});
+
+
+// Prevent browser wheel zoom
+
+canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+}, { passive: false });
+
+
+// =============================================
+// 8. EXTERNAL PLAYER DATA ACCESS
+// =============================================
+
+window.players = players;
+
+window.refreshChart = function() {
+
+    chart.data.datasets[0].data =
+        generateChartData(window.players);
+
+    chart.update('none');
+};
+
+</script>
+
+</body>
+</html>

@@ -1,0 +1,461 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CS2 Player Analytics</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0/dist/chartjs-plugin-zoom.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;min-height:100%;background:#000;font-family:Arial,Helvetica,sans-serif}
+body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:12px}
+.chart-container{position:relative;width:100%;max-width:1600px;aspect-ratio:1498/688;background:#111;border:2px solid #292929;overflow:hidden}
+#chart{width:100%!important;height:100%!important;cursor:crosshair;touch-action:none}
+@media(max-width:700px){body{padding:4px}.chart-container{aspect-ratio:1/.9}}
+</style>
+</head>
+<body>
+<div class="chart-container"><canvas id="chart"></canvas></div>
+<script>
+
+// =============================================
+// 1. PLAYER DATA
+// =============================================
+
+const rawData = `
+Bacsik<3,142,82,34,60,1.73,103,61,37,0,1,3,10,5,0,0,0,3,5,0,2,6,35,46
+Mug1wara56,114,76,32,38,1.5,117,49,32,0,0,3,26,15,0,0,0,0,2,0,1,6,27,38
+SaFFeReD,98,73,25,25,1.34,98,54,21,1,0,3,18,12,0,0,0,1,2,1,0,6,20,35
+VING13,95,75,24,20,1.27,86,44,17,1,0,2,9,10,0,1,0,0,3,1,1,2,22,36
+vanison,137,111,48,26,1.23,108,54,42,0,0,5,24,13,0,0,0,0,6,1,4,12,18,44
+vonfi,84,70,27,14,1.2,78,36,25,0,1,3,9,10,0,0,0,0,0,2,0,10,17,27
+bisteex,83,71,28,12,1.17,78,33,22,0,0,2,6,5,0,0,0,1,1,0,0,3,18,38
+WoHenKutu,118,106,20,12,1.11,79,20,17,1,0,5,19,27,0,0,1,1,0,0,0,8,24,46
+rekantu,60,58,23,2,1.03,92,34,12,0,0,0,16,11,0,0,0,0,0,0,1,3,12,23
+power1ng,48,48,16,0,1,69,54,13,0,0,0,0,3,0,0,1,2,0,0,0,4,12,12
+b1g_len4ik,76,79,25,-3,0.96,94,60,16,1,0,1,5,16,0,0,0,2,1,0,2,5,13,27
+mikromolekula110_3,49,52,16,-3,0.94,76,46,14,1,0,1,6,6,0,0,0,0,0,0,0,4,10,17
+TeeCryyy,75,84,23,-9,0.89,78,55,19,1,0,1,18,11,0,0,0,0,0,0,0,1,7,22
+danq4,68,83,27,-15,0.82,70,60,17,1,0,0,14,12,0,0,0,2,0,0,0,2,2,23
+safex,46,57,13,-11,0.81,61,46,10,2,0,1,7,8,0,0,0,0,0,0,0,2,11,18
+ROBERTO91,77,107,31,-30,0.72,64,54,23,0,0,2,16,17,0,0,0,0,1,0,1,4,14,33
+dzigan_PRIME,40,61,23,-21,0.66,59,45,8,0,1,2,7,10,0,0,0,0,1,0,0,2,5,24
+FoxEd1k,47,78,19,-31,0.6,45,25,12,0,0,0,5,7,0,0,0,0,0,0,1,0,7,29
+sunNaa,41,97,27,-56,0.42,36,42,8,0,0,1,1,12,0,0,0,1,1,0,0,0,8,25
+volk s luz strit_4,29,79,18,-50,0.37,35,38,7,0,1,1,3,9,0,0,0,0,0,0,0,0,4,21
+`;
+
+const columns = [
+'Player','K','D','A','PM','KD','ADR','HS',
+'OS','NS','AS','WB','FK','FD',
+'1v5','1v4','1v3','1v2','1v1',
+'5K','4K','3K','2K','1K'
+];
+
+let players = rawData.trim().split('\n').map(line=>{
+    const values=line.split(',');
+    const player={};
+    columns.forEach((key,i)=>{
+        player[key]=i===0?values[i]:Number(values[i]);
+    });
+    return player;
+});
+
+players.sort((a, b) => a.KD - b.KD);
+
+// =============================================
+// 2. METRICS
+// =============================================
+
+const metrics = ['KD'];
+
+const metricNames = {
+    KD: 'K/D RATIO'
+};
+
+// =============================================
+// 3. NORMALIZATION
+// =============================================
+
+function getRanges(data){
+    const ranges={};
+
+    metrics.forEach(metric=>{
+        const values=data.map(p=>p[metric]);
+        ranges[metric]={
+            min:Math.min(0,...values),
+            max:Math.max(0,...values)
+        };
+    });
+
+    return ranges;
+}
+
+let ranges=getRanges(players);
+
+function normalize(value,metric){
+    const {min,max}=ranges[metric];
+    if(max===min)return 0;
+    return ((value-min)/(max-min))*100;
+}
+
+// =============================================
+// 4. DATASETS
+// =============================================
+
+function generateDatasets(){
+
+    return metrics.map((metric,index)=>({
+
+        label:metricNames[metric],
+
+        metric:metric,
+
+        showLine:true,
+
+        data:players.map(player=>({
+            x:player.Player,
+            y:normalize(player[metric],metric),
+            originalValue:player[metric],
+            player:player.Player
+        })),
+
+        borderColor:`hsla(${index*360/metrics.length},65%,65%,0.55)`,
+
+        borderWidth:1.2,
+
+        pointRadius:3.5,
+        pointHoverRadius:7,
+        pointBackgroundColor:'#888888',
+        pointBorderColor:'#cccccc',
+        pointBorderWidth:1,
+        pointHoverBackgroundColor:'#ffffff',
+        pointHoverBorderColor:'#ffffff',
+        pointHoverBorderWidth:2,
+
+        tension:0,
+
+        fill:false,
+
+        spanGaps:false
+    }));
+}
+
+// =============================================
+// 5. HOVER HIGHLIGHT
+// =============================================
+
+const highlightPlugin={
+    id:'highlightPlugin',
+
+    beforeDatasetsDraw(chart){
+
+        const active=chart.getActiveElements();
+
+        chart.data.datasets.forEach((dataset,index)=>{
+
+            const meta=chart.getDatasetMeta(index);
+            if(!meta.dataset)return;
+
+            const selected=active.some(
+                item=>item.datasetIndex===index
+            );
+
+            meta.dataset.options.borderColor=selected
+                ?'#ffffff'
+                :'rgba(130,130,140,0.13)';
+
+            meta.dataset.options.borderWidth=selected
+                ?4
+                :1.2;
+        });
+    }
+};
+
+// =============================================
+// 6. CUSTOM DESIGN
+// =============================================
+
+const customDesign={
+
+    id:'customDesign',
+
+    beforeDraw(chart){
+        const {ctx,width,height}=chart;
+        ctx.save();
+        ctx.fillStyle='#111111';
+        ctx.fillRect(0,0,width,height);
+        ctx.restore();
+    },
+};
+
+// =============================================
+// 7. CHART
+// =============================================
+
+const canvas=document.getElementById('chart');
+
+if(typeof ChartZoom!=='undefined'){
+    Chart.register(ChartZoom);
+}
+
+const chart=new Chart(canvas,{
+
+    type:'line',
+
+    data:{
+        labels:players.map(p=>p.Player),
+        datasets:generateDatasets()
+    },
+
+    options:{
+
+        responsive:true,
+        maintainAspectRatio:false,
+        animation:{
+            duration:1200,
+            easing:'easeInOutQuart',
+            delay:0
+        },
+        transitions:{
+            active:{
+                animation:{
+                    duration:350
+                }
+            }
+        },
+
+        interaction:{
+            mode:'index',
+            intersect:false,
+            axis:'x'
+        },
+
+        layout:{
+            padding:{
+                top:20,
+                right:10,
+                bottom:5,
+                left:5
+            }
+        },
+
+        plugins:{
+
+            legend:{
+                display:true,
+                position:'bottom',
+                align:'start',
+
+                labels:{
+                    color:'#eeeeee',
+                    padding:9,
+                    boxWidth:17,
+                    boxHeight:2,
+                    usePointStyle:false,
+                    font:{
+                        size:10,
+                        weight:'bold'
+                    }
+                }
+            },
+
+            tooltip:{
+
+                enabled:true,
+                mode:'index',
+                intersect:false,
+
+                backgroundColor:'#202020',
+                borderColor:'#666666',
+                borderWidth:1,
+                padding:10,
+
+                titleColor:'#ffffff',
+                bodyColor:'#dddddd',
+
+                filter(item){
+                    return item.datasetIndex===
+                        chart.tooltip.dataPoints?.find(
+                            p=>p.datasetIndex===item.datasetIndex
+                        )?.datasetIndex;
+                },
+
+                callbacks:{
+
+                    title(items){
+                        return items.length
+                            ?'PLAYER: '+items[0].label
+                            :'';
+                    },
+
+                    label(context){
+                        const point=context.raw;
+                        const metric=context.dataset.metric;
+                        return `${context.dataset.label}: ${point.originalValue} (${point.y.toFixed(1)}%)`;
+                    }
+                }
+            },
+
+            zoom:{
+
+                limits:{
+                    x:{
+                        min:0,
+                        max:players.length-1,
+                        minRange:2
+                    },
+                    y:{
+                        min:0,
+                        max:100,
+                        minRange:20
+                    }
+                },
+
+                pan:{
+                    enabled:true,
+                    mode:'x',
+                    modifierKey:'shift'
+                },
+
+                zoom:{
+                    wheel:{
+                        enabled:true,
+                        speed:0.08
+                    },
+                    pinch:{
+                        enabled:true
+                    },
+                    drag:{
+                        enabled:true,
+                        backgroundColor:'rgba(255,255,255,0.10)',
+                        borderColor:'rgba(255,255,255,0.5)',
+                        borderWidth:1
+                    },
+                    mode:'x'
+                }
+            }
+        },
+
+        scales:{
+
+            x:{
+                type:'category',
+
+                grid:{
+                    color:'rgba(75,75,75,0.14)',
+                    drawTicks:false
+                },
+
+                border:{
+                    color:'#292929'
+                },
+
+                ticks:{
+                    color:'#eeeeee',
+                    autoSkip:false,
+                    maxRotation:55,
+                    minRotation:40,
+                    padding:8,
+                    font:{
+                        size:10,
+                        weight:'bold'
+                    }
+                },
+
+                title:{
+                    display:true,
+                    text:'PLAYERS',
+                    color:'#eeeeee',
+                    font:{
+                        size:12,
+                        weight:'bold'
+                    },
+                    padding:5
+                }
+            },
+
+            y:{
+                min:0,
+                max:100,
+
+                grid:{
+                    color:'rgba(70,70,70,0.12)',
+                    drawTicks:false
+                },
+
+                border:{
+                    color:'#292929'
+                },
+
+                ticks:{
+                    stepSize:20,
+                    color:'#eeeeee',
+                    padding:8,
+                    font:{
+                        size:11,
+                        weight:'bold'
+                    },
+                    callback(value){
+                        return value+'%';
+                    }
+                },
+
+                title:{
+                    display:true,
+                    text:'NORMALIZED VALUE',
+                    color:'#eeeeee',
+                    font:{
+                        size:12,
+                        weight:'bold'
+                    }
+                }
+            }
+        }
+    },
+
+    plugins:[customDesign,highlightPlugin]
+});
+
+// =============================================
+// 8. DYNAMIC DATA
+// =============================================
+
+window.setPlayersData=function(newPlayers){
+
+    if(!Array.isArray(newPlayers)){
+        throw new Error('Player data must be an array');
+    }
+
+    players=newPlayers;
+    ranges=getRanges(players);
+
+    chart.data.labels=players.map(p=>p.Player);
+    chart.data.datasets=generateDatasets();
+
+    chart.options.plugins.zoom.limits.x.max=players.length-1;
+
+    chart.update();
+};
+
+window.players=players;
+window.chart=chart;
+
+// =============================================
+// 9. INTERACTIONS
+// =============================================
+
+canvas.addEventListener('dblclick',()=>{
+    chart.resetZoom();
+});
+
+canvas.addEventListener('wheel',event=>{
+    event.preventDefault();
+},{passive:false});
+
+</script>
+</body>
+</html>
